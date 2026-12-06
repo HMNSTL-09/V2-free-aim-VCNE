@@ -1,1 +1,36 @@
-
+name: Build FreeaimlikeVCNE
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r26d
+      - name: Get AML SDK (mod headers)
+        run: |
+          git clone --depth 1 https://github.com/RusJJ/AndroidModLoader.git aml_sdk
+          # prefer the real SDK folders (not template_of_mod) so headers always match
+          HDR=$(find aml_sdk -name amlmod.h -not -path '*template_of_mod*' | sort | head -n1)
+          [ -z "$HDR" ] && HDR=$(find aml_sdk -name amlmod.h | sort | head -n1)
+          MODDIR=$(dirname "$HDR")
+          echo "AML mod dir: $MODDIR"
+          rm -rf jni/mod && cp -r "$MODDIR" jni/mod
+          ls jni/mod
+      - name: Build
+        run: ${{ steps.ndk.outputs.ndk-path }}/ndk-build NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=jni/Android.mk NDK_APPLICATION_MK=jni/Application.mk -j4
+      - name: Verify exports (AML needs these)
+        run: |
+          NM=$(find ${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt -name llvm-nm | head -n1)
+          $NM -D --defined-only libs/armeabi-v7a/libFreeaimlikeVCNE.so | grep -E 'OnModLoad|__GetModInfo' || (echo "AML entry points missing!" && exit 1)
+      - name: Collect
+        run: |
+          mkdir out
+          cp libs/armeabi-v7a/libFreeaimlikeVCNE.so out/
+          cp FreeaimlikeVCNE.ini out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FreeaimlikeVCNE
+          path: out/
