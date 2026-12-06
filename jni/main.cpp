@@ -22,7 +22,7 @@ static void DbgLog(const char* fmt, ...) {
 static bool gDebug = true;           // [Preferences] Debug=1 -> periodic status lines in the log
 __attribute__((constructor)) static void OnLibLoaded() { DbgLog("libFreeaimlikeVCNE.so loaded (static constructor)"); }
 
-MYMODCFG(FreeaimlikeVCNE, Free Aim Like VCNE, 1.5.1, FreeAimVC)
+MYMODCFG(FreeaimlikeVCNE, Free Aim Like VCNE, 1.5.2, FreeAimVC)
 
 struct CVector { float x, y, z; };
 
@@ -83,7 +83,13 @@ static bool fireSwipeActive = false;
 
 static inline char* P(void* p, int off) { return (char*)p + off; }
 
-static bool PedAiming(void* ped) { return ped && (unsigned)(*(int*)P(ped, 580) - 58) <= 4u; }
+// The original mod's check is  (unsigned)(state - 58) + 5 overflowing  ==  state in [54..57]  -> "ped is busy, leave it alone".
+// (An earlier port inverted this and required state 58..62, which is never true while idle: no lock-on button, no free aim.)
+static bool PedAiming(void* ped) {
+    if (!ped) return false;
+    int st = *(int*)P(ped, 580);
+    return !(st >= 54 && st <= 57);
+}
 static bool PedWeaponType(void* ped, unsigned& type, unsigned& slot) {
     slot = *(uint8_t*)P(ped, 1284); if (slot > 12) return false;
     type = *(unsigned*)P(ped, 1032 + 24 * slot); return type < 64;
@@ -144,7 +150,7 @@ static void ProcessPlayerWeapon_h(void* self, void* pad) {
     if (!GetTarget(pad)) return;
     ped = FindPlayerPed(); unsigned t, s;
     if (!ped || !PedWeaponType(ped, t, s)) return;
-    if (freeAimFirst[t]) *(int*)P(self, 580) = 1;
+    if (freeAimFirst[t] && *(int*)P(self, 580) == 12) *(int*)P(self, 580) = 1;   // same as original: only SNIPER state(12) -> 1
 }
 
 static void SetNewPlayerWeaponMode_h(void* self, short mode, short a, short b) {
